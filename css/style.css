@@ -11,7 +11,7 @@ body {
 }
 
 .game-shell {
-  width: min(1000px, 100%);
+  width: min(1440px, 100%);
   padding: 24px 16px 32px;
 }
 
@@ -24,6 +24,17 @@ body {
 .game-header p {
   margin: 6px 0 16px;
   color: #9fb0c7;
+}
+
+.layout {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.game-col {
+  flex: 1 1 960px;
+  min-width: 0;
 }
 
 .canvas-wrap {
@@ -40,13 +51,13 @@ canvas {
   height: auto;
 }
 
+/* HUD 改放在畫布下方，不再蓋住格子（舊版在左上角會遮住主角） */
 .hud {
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  padding: 6px 10px;
+  margin-top: 10px;
+  padding: 8px 12px;
   border-radius: 999px;
   background: rgba(5, 10, 20, 0.72);
+  border: 1px solid #2b3a52;
   font-size: 13px;
 }
 
@@ -62,4 +73,197 @@ kbd {
   background: #1b2740;
   color: #fff;
   font-family: inherit;
+}
+
+/* ---- 世界規則編輯器 ---- */
+.rules-panel {
+  flex: 0 0 380px;
+  border: 1px solid #2b3a52;
+  border-radius: 12px;
+  background: #141d2e;
+  padding: 16px;
+}
+
+.rules-panel h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+.rules-panel h3 {
+  margin: 18px 0 8px;
+  font-size: 15px;
+  color: #c8d6e8;
+}
+
+.panel-note {
+  margin: 0;
+  color: #9fb0c7;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.rule-add {
+  border-bottom: 1px solid #2b3a52;
+  padding-bottom: 14px;
+}
+
+.rule-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.rule-form-row label,
+.rule-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #9fb0c7;
+}
+
+select,
+button {
+  font-family: inherit;
+  font-size: 14px;
+}
+
+select {
+  padding: 6px 8px;
+  border: 1px solid #42546e;
+  border-radius: 8px;
+  background: #1b2740;
+  color: #fff;
+}
+
+button {
+  padding: 7px 12px;
+  border: 1px solid #42546e;
+  border-radius: 8px;
+  background: #1b2740;
+  color: #e8eef7;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #24365a;
+}
+
+.btn-primary {
+  margin-top: 10px;
+  background: #2b6cb0;
+  border-color: #2b6cb0;
+  color: #fff;
+}
+
+.btn-primary:hover {
+  background: #3182ce;
+}
+
+.not-label {
+  flex-direction: row !important;
+  align-items: center;
+  padding-bottom: 8px;
+}
+
+.rule-example {
+  margin: 8px 0 0;
+  color: #9fb0c7;
+  font-size: 12px;
+}
+
+.rules-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rule-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: end;
+  padding: 10px;
+  border: 1px solid #2b3a52;
+  border-radius: 10px;
+  background: #0e1420;
+}
+
+.rule-sentence {
+  flex: 1 1 100%;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.5px;
+}
+
+.rule-not {
+  flex-direction: row !important;
+  align-items: center;
+  padding-bottom: 8px;
+}
+
+.rule-delete {
+  padding: 6px 10px;
+  color: #ff9a9a;
+}
+
+.rule-empty {
+  color: #9fb0c7;
+  font-size: 13px;
+}
+
+.rules-actions,
+.preset-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.preset-buttons button {
+  font-size: 12px;
+  padding: 6px 9px;
+}
+
+#rules-summary {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #c8d6e8;
+}
+
+.status {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.status[data-status="won"] { color: #7ee787; }
+.status[data-status="lost"],
+.status[data-status="no-you"] { color: #ff9a9a; }
+
+.events {
+  font-size: 13px;
+  color: #9fb0c7;
+  min-height: 1.2em;
+}
+
+.rules-help ul {
+  margin: 0;
+  padding-left: 18px;
+  color: #9fb0c7;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@media (max-width: 1100px) {
+  .layout {
+    flex-direction: column;
+  }
+  .rules-panel {
+    flex: 1 1 auto;
+    width: 100%;
+  }
 }

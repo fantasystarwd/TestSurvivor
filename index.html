@@ -3,23 +3,106 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TestSurvivor — 上帝視角 2D ARPG</title>
+  <title>TestSurvivor — BABA IS YOU 動態世界規則</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <main class="game-shell">
     <header class="game-header">
       <h1>TestSurvivor</h1>
-      <p>上帝視角 2D ARPG · 第一版：WASD 移動</p>
+      <p>上帝視角 2D ARPG · BABA IS YOU 動態世界規則系統</p>
     </header>
-    <div class="canvas-wrap">
-      <canvas id="game" width="960" height="640"></canvas>
-      <div class="hud" id="hud">WASD 移動 · 座標 (0, 0)</div>
+    <div class="layout">
+      <section class="game-col">
+        <div class="canvas-wrap">
+          <canvas id="game" width="960" height="640"></canvas>
+        </div>
+        <div class="hud" id="hud">WASD 移動 · 座標 (0, 0)</div>
+        <footer class="game-footer">
+          <p>操作：<kbd>W</kbd> 上 · <kbd>A</kbd> 左 · <kbd>S</kbd> 下 · <kbd>D</kbd> 右（或方向鍵），按一下走一格，可推動石頭、箱子、鑰匙</p>
+          <p>目標：走到旗子那格就過關。規則改了，世界就跟著改。</p>
+        </footer>
+      </section>
+
+      <aside class="rules-panel" aria-label="世界規則編輯器">
+        <h2>世界規則</h2>
+        <p class="panel-note">規則即時生效。最基礎的規則是 <strong>MERLIN IS YOU</strong>，沒有它就無法操作。</p>
+
+        <form id="rule-add-form" class="rule-add">
+          <h3>新增規則</h3>
+          <div class="rule-form-row">
+            <label>主詞
+              <select id="rule-subject">
+                <option>MERLIN</option><option>WALL</option><option>ROCK</option>
+                <option>FLAG</option><option>SKULL</option><option>BOX</option>
+                <option>KEY</option><option>STAR</option><option>KEKE</option>
+              </select>
+            </label>
+            <label>AND
+              <select id="rule-subject2">
+                <option value="">—（無）</option>
+                <option>MERLIN</option><option>WALL</option><option>ROCK</option>
+                <option>FLAG</option><option>SKULL</option><option>BOX</option>
+                <option>KEY</option><option>STAR</option><option>KEKE</option>
+              </select>
+            </label>
+            <label>動詞
+              <select id="rule-verb">
+                <option>IS</option><option>HAS</option><option>EAT</option>
+              </select>
+            </label>
+            <label class="not-label"><input type="checkbox" id="rule-not" /> NOT</label>
+            <label>受詞
+              <select id="rule-object"></select>
+            </label>
+          </div>
+          <button type="submit" class="btn-primary">＋ 新增規則</button>
+          <p class="rule-example">例：SKULL IS DEFEAT（碰到骷髏會死）、ROCK IS FLAG（石頭變旗子）</p>
+        </form>
+
+        <section class="rules-current">
+          <h3>目前的規則</h3>
+          <ul id="rules-list" class="rules-list"></ul>
+          <div class="rules-actions">
+            <button type="button" id="reset-rules">恢復預設規則</button>
+            <button type="button" id="clear-rules">清除全部規則</button>
+            <button type="button" id="reset-level">重置關卡</button>
+          </div>
+        </section>
+
+        <section class="rules-presets">
+          <h3>一鍵試試</h3>
+          <div class="preset-buttons">
+            <button type="button" data-preset-rule='[["SKULL"],"IS","DEFEAT"]'>SKULL IS DEFEAT</button>
+            <button type="button" data-preset-rule='[["ROCK"],"IS","FLAG"]'>ROCK IS FLAG</button>
+            <button type="button" data-preset-rule='[["MERLIN","KEKE"],"IS","YOU"]'>MERLIN AND KEKE IS YOU</button>
+            <button type="button" data-preset-rule='[["BOX"],"HAS","KEY"]'>BOX HAS KEY</button>
+            <button type="button" data-preset-rule='[["KEKE"],"EAT","STAR"]'>KEKE EAT STAR</button>
+            <button type="button" data-preset-rule='[["WALL"],"IS","STOP",true]'>WALL IS NOT STOP</button>
+          </div>
+        </section>
+
+        <section class="rules-active">
+          <h3>生效中的性質</h3>
+          <p id="rules-summary"></p>
+          <p id="status" class="status"></p>
+          <p id="events" class="events"></p>
+        </section>
+
+        <section class="rules-help">
+          <h3>規則怎麼算</h3>
+          <ul>
+            <li><strong>IS</strong>：賦予性質（YOU / WIN / DEFEAT / STOP / FLOAT / PUSH），或把主詞變成另一種物件。</li>
+            <li><strong>HAS</strong>：主詞被摧毀時，在原地生成指定物件。</li>
+            <li><strong>EAT</strong>：主詞摧毀與它重疊的指定物件。</li>
+            <li><strong>NOT</strong> 優先於正面規則；<strong>X IS X</strong> 會鎖定身份，不受其他轉換影響。</li>
+            <li>沒有 STOP 的物件可以重疊在同一格，碰到就立刻觸發互動。</li>
+          </ul>
+        </section>
+      </aside>
     </div>
-    <footer class="game-footer">
-      <p>操作：<kbd>W</kbd> 上 · <kbd>A</kbd> 左 · <kbd>S</kbd> 下 · <kbd>D</kbd> 右（支援斜向移動）</p>
-    </footer>
   </main>
+  <script src="js/rules.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
