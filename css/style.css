@@ -124,17 +124,47 @@ kbd {
 }
 
 select,
+input[type="number"],
 button {
   font-family: inherit;
   font-size: 14px;
 }
 
-select {
+select,
+input[type="number"] {
   padding: 6px 8px;
   border: 1px solid #42546e;
   border-radius: 8px;
   background: #1b2740;
   color: #fff;
+}
+
+input[type="number"] {
+  width: 84px;
+}
+
+/* ---- 戰鬥設定 ---- */
+.combat-settings {
+  border-bottom: 1px solid #2b3a52;
+  padding-bottom: 14px;
+}
+
+.combat-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.combat-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #9fb0c7;
+}
+
+.combat-settings .panel-note {
+  margin-top: 10px;
 }
 
 button {
