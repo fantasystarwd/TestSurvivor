@@ -1,10 +1,12 @@
-// TestSurvivor v0.2 — BABA IS YOU 動態世界規則系統
+// TestSurvivor v0.3 — BABA IS YOU 動態世界規則系統 + 吸血鬼倖存者 like 戰鬥
 // 格子世界（12×8，一格 80px，整張地圖剛好等於畫布），WASD / 方向鍵一次走一格。
 // 世界規則由 js/rules.js 解析，UI（index.html 的規則編輯器）可即時新增 / 刪除 / 調整。
-// 預設規則：MERLIN IS YOU、WALL IS STOP、FLAG IS WIN。
+// 戰鬥邏輯見 js/combat.js：只有帶 ENEMY 性質的物件才是敵人（預設 SLIME IS ENEMY）。
+// 預設規則：MERLIN IS YOU、WALL IS STOP、FLAG IS WIN、SLIME IS ENEMY。
 (() => {
   "use strict";
   const R = window.TestSurvivorRules;
+  const C = window.TestSurvivorCombat;
 
   const canvas = document.getElementById("game");
   const ctx = canvas.getContext("2d");
@@ -15,21 +17,26 @@
   const COLS = 12;
   const ROWS = 8;
   const TILE = 80;
-  const STORAGE_KEY = "testsurvivor.rules.v1";
+  // v2：預設規則加入 SLIME IS ENEMY，舊版 v1 的自訂規則存檔不沿用，
+  // 第一次開啟會回到新預設規則（之後的自訂規則一樣存在 localStorage）。
+  const STORAGE_KEY = "testsurvivor.rules.v2";
   const MOVE_COOLDOWN_MS = 120;
 
   const DEFAULT_RULES = [
     { id: 1, subjects: ["MERLIN"], verb: "IS", negated: false, object: "YOU" },
     { id: 2, subjects: ["WALL"], verb: "IS", negated: false, object: "STOP" },
     { id: 3, subjects: ["FLAG"], verb: "IS", negated: false, object: "WIN" },
+    { id: 4, subjects: ["SLIME"], verb: "IS", negated: false, object: "ENEMY" },
   ];
 
   // 關卡配置：邊界圍牆 + 一道有缺口的牆、石頭擋路、旗子在右側。
   // 預設玩法：把 (5,3) 的石頭一路往右推，走到旗子那格就過關。
+  // 另外有 1 隻史萊姆（SLIME IS ENEMY，開局就站在右側）與 4 顆石頭，
+  // 石頭每次重設關卡（重啟網頁也會）都在界內隨機擺放，不會壓到其他物件。
   function initialEntities() {
     const list = [];
     let id = 1;
-    const add = (type, x, y) => list.push({ id: id++, type, x, y });
+    const add = (type, x, y, extra) => list.push({ id: id++, type, x, y, ...(extra || {}) });
     for (let x = 0; x < COLS; x++) { add("WALL", x, 0); add("WALL", x, ROWS - 1); }
     for (let y = 1; y < ROWS - 1; y++) { add("WALL", 0, y); add("WALL", COLS - 1, y); }
     add("WALL", 7, 2);
@@ -43,6 +50,18 @@
     add("STAR", 8, 1);
     add("FLAG", 9, 3);
     add("SKULL", 9, 5);
+    add("SLIME", 10, 5, { hp: C.COMBAT.ENEMY_MAX_HP, maxHp: C.COMBAT.ENEMY_MAX_HP });
+    const occupied = new Set(list.map((e) => `${e.x},${e.y}`));
+    let placed = 0;
+    let guard = 0;
+    while (placed < 4 && guard++ < 200) {
+      const x = 1 + Math.floor(Math.random() * (COLS - 2));
+      const y = 1 + Math.floor(Math.random() * (ROWS - 2));
+      if (occupied.has(`${x},${y}`)) continue;
+      occupied.add(`${x},${y}`);
+      add("ROCK", x, y);
+      placed++;
+    }
     return list;
   }
 
@@ -50,9 +69,24 @@
   let nextId = entities.reduce((m, e) => Math.max(m, e.id), 0) + 1;
   let rules = loadRules();
   let parsed = R.parseRules(rules);
-  let status = "playing"; // playing | won | lost | no-you
+  let status = "playing"; // playing | won | lost | no-you | dead
   let lastEvents = [];
   let lastMoveAt = 0;
+
+  // ---- 戰鬥狀態 ----
+  // 玩家血量 100、玩家傷害 25、敵人血量 50、敵人傷害 10（UI 的戰鬥設定可調）。
+  let playerMaxHp = C.COMBAT.PLAYER_MAX_HP;
+  let playerHp = playerMaxHp;
+  let playerDamage = C.COMBAT.PLAYER_DAMAGE;
+  let enemyMaxHp = C.COMBAT.ENEMY_MAX_HP;
+  let enemyDamage = C.COMBAT.ENEMY_DAMAGE;
+  let spawnIntervalMs = C.COMBAT.SPAWN_INTERVAL_MS;
+  let kills = 0;
+  let facing = { x: 1, y: 0 }; // 玩家面向：最後一次移動方向，預設向右；攻擊打前方 180 度
+  let lastSpawnAt = performance.now();
+  let lastEnemyMoveAt = performance.now();
+  let lastAttackAt = performance.now();
+  let lastAttackFlashAt = -1e9;
 
   function loadRules() {
     try {
@@ -82,7 +116,8 @@
     entities = result.entities;
     nextId = result.nextId;
     lastEvents = result.events;
-    if (result.won) status = "won";
+    if (playerHp <= 0) status = "dead";
+    else if (result.won) status = "won";
     else if (parsed.properties.YOU.size === 0) status = "no-you";
     else if (!entities.some((e) => parsed.properties.YOU.has(e.type))) status = "lost";
     else status = "playing";
@@ -94,6 +129,15 @@
     entities = initialEntities();
     nextId = entities.reduce((m, e) => Math.max(m, e.id), 0) + 1;
     lastEvents = [];
+    // 戰鬥狀態也重設：血量回滿、擊殺歸零、計時器重算（4 顆隨機石頭跟著重抽）。
+    playerHp = playerMaxHp;
+    kills = 0;
+    facing = { x: 1, y: 0 };
+    const now = performance.now();
+    lastSpawnAt = now;
+    lastEnemyMoveAt = now;
+    lastAttackAt = now;
+    lastAttackFlashAt = -1e9;
     applyRules();
   }
 
@@ -126,8 +170,9 @@
   }
 
   function tryMove(dx, dy) {
-    if (status === "won" || status === "lost") return;
+    if (status === "won" || status === "lost" || status === "dead") return;
     if (parsed.properties.YOU.size === 0) return; // 沒有 YOU 規則，無法操作
+    facing = { x: dx, y: dy }; // 面向跟著最後一次移動方向走，決定攻擊的前方 180 度
     const now = performance.now();
     if (now - lastMoveAt < MOVE_COOLDOWN_MS) return;
     lastMoveAt = now;
@@ -147,6 +192,106 @@
     }
     applyRules();
   }
+
+  // ---- 戰鬥迴圈（每 100ms 跑一次，只在 playing 時作用）----
+  // 敵人專屬動作全部以 ENEMY 性質為開關：規則移除（或 NOT 否定）時，
+  // 該物件不生成、不追擊、不造成接觸傷害，也不再是玩家攻擊的目標。
+  function isBlockedForEnemy(x, y, enemy) {
+    if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return true;
+    for (const other of entities) {
+      if (other.id === enemy.id || other.x !== x || other.y !== y) continue;
+      // STOP 擋路（FLOAT 層互不阻擋）；可推動的石頭、箱子、鑰匙敵人推不動，也算擋路。
+      if (parsed.properties.STOP.has(other.type) && R.sameLayer(enemy.type, other.type, parsed)) return true;
+      if (R.isPushable(other.type, parsed)) return true;
+    }
+    return false;
+  }
+
+  function combatTick(now) {
+    if (status !== "playing") return;
+    const statusBefore = status;
+    let youList = entities.filter((e) => parsed.properties.YOU.has(e.type));
+    if (youList.length === 0) return;
+    let player = youList[0];
+    let changed = false;
+    const events = [];
+
+    // 生成：只有 SLIME 帶 ENEMY 時才生成；生成格在玩家周圍 2~3 格、界內、沒有物件。
+    if (now - lastSpawnAt >= spawnIntervalMs) {
+      lastSpawnAt = now;
+      if (C.isEnemy("SLIME", parsed)) {
+        const tile = C.pickSpawnTile(player, entities, COLS, ROWS);
+        if (tile) {
+          entities.push({ id: nextId++, type: "SLIME", x: tile.x, y: tile.y, hp: enemyMaxHp, maxHp: enemyMaxHp });
+          events.push(`SLIME 在 (${tile.x}, ${tile.y}) 生成`);
+          changed = true;
+        }
+      }
+    }
+
+    // 敵人追擊：每 0.7 秒朝玩家走一格；規則一移除就原地不動。
+    if (now - lastEnemyMoveAt >= C.COMBAT.ENEMY_STEP_MS) {
+      lastEnemyMoveAt = now;
+      let moved = false;
+      for (const e of entities) {
+        if (!C.isEnemy(e.type, parsed)) continue;
+        const to = C.stepToward(e, player, (x, y) => isBlockedForEnemy(x, y, e));
+        if (to.x !== e.x || to.y !== e.y) { e.x = to.x; e.y = to.y; moved = true; }
+      }
+      if (moved) {
+        changed = true;
+        // 敵人走進 YOU 那格後，WIN / DEFEAT / EAT / HAS 照 BABA 規則結算。
+        const result = R.resolveInteractions(entities, parsed, nextId);
+        entities = result.entities;
+        nextId = result.nextId;
+        events.push(...result.events);
+        if (result.won) { status = "won"; lastEvents = events; render(); renderRulesUI(); return; }
+        if (!entities.some((e) => parsed.properties.YOU.has(e.type))) {
+          status = "lost"; lastEvents = events; render(); renderRulesUI(); return;
+        }
+        youList = entities.filter((e) => parsed.properties.YOU.has(e.type));
+        player = youList[0];
+        if (!player) return;
+      }
+    }
+
+    // 玩家攻擊：固定每 0.5 秒，對前方 180 度、2.5 格內的敵人造成傷害。
+    if (now - lastAttackAt >= C.COMBAT.PLAYER_ATTACK_MS) {
+      lastAttackAt = now;
+      const enemies = entities.filter((e) => C.isEnemy(e.type, parsed));
+      const result = C.applyPlayerAttack(enemies, player, facing, playerDamage, C.COMBAT.ATTACK_RANGE);
+      if (result.hits.length) {
+        lastAttackFlashAt = now;
+        changed = true;
+        const deadIds = new Set();
+        for (const hit of result.hits) {
+          if (hit.killed) { deadIds.add(hit.entity.id); kills++; events.push(`${hit.entity.type} 被擊敗（-${hit.damage}）`); }
+        }
+        if (deadIds.size) entities = entities.filter((e) => !deadIds.has(e.id));
+      }
+    }
+
+    // 接觸傷害：敵人與 YOU 同格時造成固定傷害，各單位 1 秒只能造成 1 次。
+    for (const e of entities) {
+      if (!C.isEnemy(e.type, parsed)) continue;
+      if (!youList.some((y) => y.x === e.x && y.y === e.y)) continue;
+      if (now - (e.lastHitAt || 0) < C.COMBAT.CONTACT_COOLDOWN_MS) continue;
+      e.lastHitAt = now;
+      playerHp = Math.max(0, playerHp - enemyDamage);
+      events.push(`${e.type} 碰到玩家，造成 ${enemyDamage} 傷害`);
+      changed = true;
+      if (playerHp <= 0) { status = "dead"; events.push("玩家陣亡，血量歸零"); break; }
+    }
+
+    if (events.length) {
+      lastEvents = events;
+      eventsEl.textContent = events.join("；"); // 只更新事件文字，不重建規則編輯器，免得打斷正在改規則的手
+    }
+    if (changed) render();
+    if (status !== statusBefore) renderRulesUI(); // 過關 / 全滅 / 陣亡時才更新狀態列
+  }
+
+  setInterval(() => combatTick(performance.now()), 100);
 
   // ---- 規則編輯器 UI ----
   const $ = (id) => document.getElementById(id);
@@ -207,6 +352,7 @@
       playing: "可操作：WASD / 方向鍵走一格",
       won: "過關！碰到 WIN 物件了 🎉",
       lost: "全滅：所有 YOU 物件都被摧毀了",
+      dead: "陣亡：玩家血量歸零了，按「重置關卡」重來",
       "no-you": "沒有 YOU 規則，無法操作——先加一條 MERLIN IS YOU",
     }[status];
     statusEl.textContent = statusText;
@@ -312,6 +458,34 @@
         saveRules();
         applyRules();
       });
+    });
+  }
+
+  // ---- 戰鬥設定 UI ----
+  // 生成間隔（秒）即時生效；玩家血量改了就按新上限回滿；玩家 / 敵人傷害、
+  // 敵人血量（只影響之後新生成的敵人）改了立刻生效。
+  const combatSettings = $("combat-settings");
+  if (combatSettings) {
+    const num = (id, fallback) => {
+      const v = Number($(id).value);
+      return Number.isFinite(v) && v > 0 ? v : fallback;
+    };
+    $("spawn-interval").addEventListener("change", () => {
+      spawnIntervalMs = Math.min(10, Math.max(1, num("spawn-interval", 3))) * 1000;
+    });
+    $("player-max-hp").addEventListener("change", () => {
+      playerMaxHp = num("player-max-hp", C.COMBAT.PLAYER_MAX_HP);
+      playerHp = playerMaxHp;
+      render();
+    });
+    $("player-damage").addEventListener("change", () => {
+      playerDamage = num("player-damage", C.COMBAT.PLAYER_DAMAGE);
+    });
+    $("enemy-max-hp").addEventListener("change", () => {
+      enemyMaxHp = num("enemy-max-hp", C.COMBAT.ENEMY_MAX_HP);
+    });
+    $("enemy-damage").addEventListener("change", () => {
+      enemyDamage = num("enemy-damage", C.COMBAT.ENEMY_DAMAGE);
     });
   }
 
@@ -423,9 +597,29 @@
         ctx.beginPath(); ctx.arc(px - 8, py - 8, 4, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(px + 8, py - 8, 4, 0, Math.PI * 2); ctx.fill();
         break;
+      case "SLIME":
+        ctx.fillStyle = "#2fa44a";
+        ctx.beginPath(); ctx.arc(px, py + 8, 24, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#58c96b";
+        ctx.beginPath(); ctx.arc(px, py - 2, 20, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#182238";
+        ctx.beginPath(); ctx.arc(px - 8, py - 6, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(px + 8, py - 6, 4, 0, Math.PI * 2); ctx.fill();
+        break;
       default:
         ctx.fillStyle = "#9fb0c7";
         ctx.beginPath(); ctx.arc(px, py, 20, 0, Math.PI * 2); ctx.fill();
+    }
+    // 血條：敵人顯示自己的 HP，YOU 顯示玩家共用血量。
+    const isEnemy = C.isEnemy(e.type, parsed);
+    if (isEnemy || isYou) {
+      const hp = isYou ? playerHp : (typeof e.hp === "number" ? e.hp : enemyMaxHp);
+      const max = isYou ? playerMaxHp : (e.maxHp || enemyMaxHp);
+      const barW = 48;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      ctx.fillRect(px - barW / 2, e.y * TILE + 6, barW, 6);
+      ctx.fillStyle = isYou ? "#7ee787" : "#ff6b6b";
+      ctx.fillRect(px - barW / 2, e.y * TILE + 6, barW * Math.max(0, hp / max), 6);
     }
     // 名稱標籤，方便對照規則
     ctx.fillStyle = "rgba(232, 238, 247, 0.85)";
@@ -436,6 +630,11 @@
       ctx.fillStyle = "#4cc2ff";
       ctx.font = "bold 11px system-ui, sans-serif";
       ctx.fillText("YOU", px, e.y * TILE + 16);
+    }
+    if (isEnemy && !isYou) {
+      ctx.fillStyle = "#ff9a9a";
+      ctx.font = "bold 11px system-ui, sans-serif";
+      ctx.fillText("ENEMY", px, e.y * TILE + 16);
     }
   }
 
@@ -460,22 +659,50 @@
     const sorted = [...entities].sort((a, b) =>
       Number(parsed.properties.YOU.has(b.type)) - Number(parsed.properties.YOU.has(a.type)));
     for (const e of sorted) drawEntity(e);
+    // 玩家攻擊的扇形閃光：攻擊命中後 180ms 內顯示前方 180 度範圍。
+    if (performance.now() - lastAttackFlashAt < 180) {
+      const you = entities.find((e) => parsed.properties.YOU.has(e.type));
+      if (you) {
+        const px = you.x * TILE + TILE / 2;
+        const py = you.y * TILE + TILE / 2;
+        const base = Math.atan2(facing.y, facing.x);
+        ctx.fillStyle = "rgba(255, 210, 63, 0.22)";
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.arc(px, py, C.COMBAT.ATTACK_RANGE * TILE, base - Math.PI / 2, base + Math.PI / 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
     if (status === "won") drawBanner("過關！", "按「重置關卡」可以再玩一次");
     else if (status === "lost") drawBanner("全滅", "所有 YOU 物件都被摧毀了，按「重置關卡」重來");
+    else if (status === "dead") drawBanner("陣亡", "血量歸零了，按「重置關卡」重來");
     else if (status === "no-you") drawBanner("沒有 YOU", "先加一條 MERLIN IS YOU 才能操作");
 
     const you = entities.find((e) => parsed.properties.YOU.has(e.type));
+    const enemyCount = entities.filter((e) => C.isEnemy(e.type, parsed)).length;
     hud.textContent = you
-      ? `${you.type} · 格子 (${you.x}, ${you.y}) · 規則 ${rules.length} 條`
-      : `無 YOU 物件 · 規則 ${rules.length} 條`;
+      ? `♥ ${playerHp}/${playerMaxHp} · 擊殺 ${kills} · 敵人 ${enemyCount} · ${you.type} (${you.x}, ${you.y}) · 規則 ${rules.length} 條`
+      : `♥ ${playerHp}/${playerMaxHp} · 擊殺 ${kills} · 敵人 ${enemyCount} · 無 YOU 物件 · 規則 ${rules.length} 條`;
   }
 
   applyRules();
 
   // 方便在瀏覽器驗證：window.__testSurvivor.state()
   window.__testSurvivor = {
-    state: () => ({ status, rules: rules.map(R.sentence), entities: entities.map((e) => `${e.type}@(${e.x},${e.y})`) }),
+    state: () => ({
+      status,
+      playerHp,
+      playerMaxHp,
+      kills,
+      facing: { ...facing },
+      rules: rules.map(R.sentence),
+      entities: entities.map((e) => `${e.type}@(${e.x},${e.y})${typeof e.hp === "number" ? ` hp${e.hp}` : ""}`),
+    }),
     move: tryMove,
     resetLevel,
+    combatTick,
+    setSpawnIntervalMs: (ms) => { spawnIntervalMs = ms; },
+    setRules: (next) => { rules = next; saveRules(); applyRules(); },
   };
 })();

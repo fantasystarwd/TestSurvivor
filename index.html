@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TestSurvivor — BABA IS YOU 動態世界規則</title>
+  <title>TestSurvivor — BABA IS YOU 動態世界規則 + 戰鬥系統</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <main class="game-shell">
     <header class="game-header">
       <h1>TestSurvivor</h1>
-      <p>上帝視角 2D ARPG · BABA IS YOU 動態世界規則系統</p>
+      <p>上帝視角 2D ARPG · BABA IS YOU 動態世界規則系統 + 吸血鬼倖存者 like 戰鬥</p>
     </header>
     <div class="layout">
       <section class="game-col">
@@ -20,7 +20,7 @@
         <div class="hud" id="hud">WASD 移動 · 座標 (0, 0)</div>
         <footer class="game-footer">
           <p>操作：<kbd>W</kbd> 上 · <kbd>A</kbd> 左 · <kbd>S</kbd> 下 · <kbd>D</kbd> 右（或方向鍵），按一下走一格，可推動石頭、箱子、鑰匙</p>
-          <p>目標：走到旗子那格就過關。規則改了，世界就跟著改。</p>
+          <p>目標：走到旗子那格就過關。史萊姆會不斷生成並靠近你，每 0.5 秒對前方 180 度的敵人自動攻擊，面向跟著最後一次移動方向。</p>
         </footer>
       </section>
 
@@ -36,6 +36,7 @@
                 <option>MERLIN</option><option>WALL</option><option>ROCK</option>
                 <option>FLAG</option><option>SKULL</option><option>BOX</option>
                 <option>KEY</option><option>STAR</option><option>KEKE</option>
+                <option>SLIME</option>
               </select>
             </label>
             <label>AND
@@ -44,6 +45,7 @@
                 <option>MERLIN</option><option>WALL</option><option>ROCK</option>
                 <option>FLAG</option><option>SKULL</option><option>BOX</option>
                 <option>KEY</option><option>STAR</option><option>KEKE</option>
+                <option>SLIME</option>
               </select>
             </label>
             <label>動詞
@@ -79,7 +81,30 @@
             <button type="button" data-preset-rule='[["BOX"],"HAS","KEY"]'>BOX HAS KEY</button>
             <button type="button" data-preset-rule='[["KEKE"],"EAT","STAR"]'>KEKE EAT STAR</button>
             <button type="button" data-preset-rule='[["WALL"],"IS","STOP",true]'>WALL IS NOT STOP</button>
+            <button type="button" data-preset-rule='[["SLIME"],"IS","ENEMY"]'>SLIME IS ENEMY</button>
           </div>
+        </section>
+
+        <section class="combat-settings" id="combat-settings" aria-label="戰鬥設定">
+          <h3>戰鬥設定</h3>
+          <div class="combat-grid">
+            <label>生成間隔（秒）
+              <input type="number" id="spawn-interval" min="1" max="10" step="1" value="3" />
+            </label>
+            <label>玩家血量
+              <input type="number" id="player-max-hp" min="10" max="999" step="10" value="100" />
+            </label>
+            <label>玩家傷害
+              <input type="number" id="player-damage" min="1" max="999" step="1" value="25" />
+            </label>
+            <label>敵人血量
+              <input type="number" id="enemy-max-hp" min="1" max="999" step="5" value="50" />
+            </label>
+            <label>敵人傷害
+              <input type="number" id="enemy-damage" min="1" max="999" step="1" value="10" />
+            </label>
+          </div>
+          <p class="panel-note">每 X 秒在玩家周圍 2~3 格生出 1 隻史萊姆（界內、沒有物件的格子，不會超出牆壁）；敵人每 0.7 秒走一格靠近玩家；玩家每 0.5 秒攻擊前方 180 度、2.5 格內的敵人；敵人碰到玩家時每秒最多造成 1 次傷害。敵人血量只影響之後新生成的敵人；玩家血量改了會按新上限回滿。</p>
         </section>
 
         <section class="rules-active">
@@ -96,6 +121,7 @@
             <li><strong>HAS</strong>：主詞被摧毀時，在原地生成指定物件。</li>
             <li><strong>EAT</strong>：主詞摧毀與它重疊的指定物件。</li>
             <li><strong>NOT</strong> 優先於正面規則；<strong>X IS X</strong> 會鎖定身份，不受其他轉換影響。</li>
+            <li><strong>ENEMY</strong>：帶此性質的物件才是敵人（預設 SLIME IS ENEMY）。規則移除後，該物件立刻失去所有敵人動作：不生成、不追擊、不造成接觸傷害，也不再被玩家攻擊。</li>
             <li>沒有 STOP 的物件可以重疊在同一格，碰到就立刻觸發互動。</li>
           </ul>
         </section>
@@ -103,6 +129,7 @@
     </div>
   </main>
   <script src="js/rules.js"></script>
+  <script src="js/combat.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
