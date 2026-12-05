@@ -9,9 +9,9 @@
 (() => {
   "use strict";
 
-  const NOUNS = ["MERLIN", "WALL", "ROCK", "FLAG", "SKULL", "BOX", "KEY", "STAR", "KEKE"];
+  const NOUNS = ["MERLIN", "WALL", "ROCK", "FLAG", "SKULL", "BOX", "KEY", "STAR", "KEKE", "SLIME"];
   const VERBS = ["IS", "HAS", "EAT"];
-  const PROPERTIES = ["YOU", "WIN", "DEFEAT", "STOP", "FLOAT", "PUSH"];
+  const PROPERTIES = ["YOU", "WIN", "DEFEAT", "STOP", "FLOAT", "PUSH", "ENEMY"];
 
   // 簡化版預設可推動的物件（其餘非 STOP 物件可重疊走過，不推動）。
   // 另可用規則賦予 PUSH，例如 FLAG IS PUSH。
